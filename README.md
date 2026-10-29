@@ -28,20 +28,7 @@ The workflow has 3 R scripts, each for a specific phase of the proteomic analysi
 - **What it does.** Compares the proportion of proteins in each orthology type (1:1, many:1, 1:many or many:many, and no human ortholog) between the tear fluid and vitreous proteomes, and generates a bar plot and an Excel summary.
 - **Requirements.** Uses the orthology tables from scripts 1 and 2, so it must be run after them.
 
-## Repository Structure
 
-```
-├── README.md
-├── 02_orthology_tear_vs_vitreous.R
-├── tear_fluid/
-│   ├── 01_DEA_limma_translatability_tears.R
-│   ├── Raw_data_proteins/
-│   └── Raw_data_peptides/
-└── vitreous/
-    ├── 01_DEA_limma_translatability_vitreous.R
-    ├── Raw_data_proteins/
-    └── Raw_data_peptides/
-```
 
 ## Prerequisites & Installation
 
@@ -73,7 +60,7 @@ To run this pipeline, you will need:
    - `muestra`: the sample ID, matching the raw data headers.
    - `condition`: `Control_1_mes`, `STZ_1_mes`, `Control_3_meses` or `STZ_3_meses`.
 3. **Raw_data_peptides.** Peptide-level data exported from Progenesis QI for Proteomics, one CSV file per sample (HDMSE acquisition), provided for reference. They are not read by the scripts.
-4. **Internet connection** for the orthology step, which downloads the protein sequences from UniProt. The sequences are saved in `results_limma/translatability/sequence_cache/`, so later runs work offline.
+
 
 ## How to Run
 
