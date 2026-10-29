@@ -10,11 +10,11 @@ The workflow has 3 R scripts, each for a specific phase of the proteomic analysi
 
 - **Differential abundance analysis (limma).** Compares diabetic vs non-diabetic mice at 1 and 3 months, the diabetic signature (1 and 3 months combined), and 3 vs 1 month within each group.
   - Filtering: proteins with at least one unique peptide and at least 2 non-zero pools in every group.
-  - Statistics: moderated t-test with empirical Bayes; differentially abundant proteins (DAPs) have a Benjamini-Hochberg FDR < 0.05 and a fold change > 1.5.
+  - Statistics: moderated t-test with empirical Bayes; differentially abundant proteins (DAPs) have a Benjamini-Hochberg FDR < 0.05 and an absolute fold change > 1.5.
 - **Presence/absence.** Identifies proteins detected in one group and absent in the other.
 - **Human orthology.** Assigns the human ortholog of every tested protein (HCOP, through babelgene) and calculates its percentage of amino acid identity (global alignment of UniProt sequences).
 - **Figures.** Volcano plots; a heatmap and individual pools of the DAPs at 1 month; the diabetic signature with 95% confidence intervals; identity of the DAPs with their human orthologs; and PCA at 1 and 3 months.
-- **Tables.** Excel tables for the article; a supplementary table with all tested proteins; the input lists for STRING (string-db.org); and the orthology of all tested proteins.
+- **Tables.** Excel tables for the article; a supplementary table with all tested proteins; the input lists for STRING and the orthology of all tested proteins.
 
 **2. Vitreous** (`vitreous/01_DEA_limma_translatability_vitreous.R`)
 
