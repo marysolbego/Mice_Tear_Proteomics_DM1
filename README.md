@@ -1,6 +1,6 @@
 # Tear Fluid and Vitreous Proteomics Pipeline
 
-An R pipeline for processing, analyzing, and visualizing label-free quantitative proteomics data. Designed for tear fluid and vitreous proteomics of streptozotocin (STZ)-induced type 1 diabetic and non-diabetic C57BL/6J male mice. This pipeline was created for the differential abundance analysis and human orthology analysis of the manuscript titled "Tear fluid reveals early candidate biomarkers in a mouse model of streptozotocin-induced hyperglycemia".
+An R pipeline for processing, analyzing, and visualizing label-free quantitative proteomics data. Designed for tear fluid and vitreous proteomics of streptozotocin (STZ)-induced type 1 diabetic and non-diabetic C57BL/6J male mice. This pipeline was created for the differential abundance analysis and human orthology analysis of the manuscript titled "Tear fluid reveals early proteomic changes in a mouse model of streptozotocin-induced type 1 diabetes ".
 
 ## Pipeline Overview
 
