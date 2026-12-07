@@ -59,8 +59,6 @@ To run this pipeline, you will need:
 2. **Sample sheet** (`Raw_data_proteins/sample_sheet.csv` for tear fluid, `Raw_data_proteins/sample_sheet_vitreous.csv` for vitreous). A metadata CSV with two columns:
    - `muestra`: the sample ID, matching the raw data headers.
    - `condition`: `Control_1_mes`, `STZ_1_mes`, `Control_3_meses` or `STZ_3_meses`.
-3. **Raw_data_peptides.** Peptide-level data exported from Progenesis QI for Proteomics, one CSV file per sample (HDMSE acquisition), provided for reference. They are not read by the scripts.
-
 
 ## How to Run
 
