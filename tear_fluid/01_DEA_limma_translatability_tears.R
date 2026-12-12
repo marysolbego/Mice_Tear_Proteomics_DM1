@@ -298,18 +298,22 @@ colnames(design) <- levels(group)
 contrast_matrix <- makeContrasts(
   Diabetic_vs_Nondiabetic_1m = D1 - ND1,
   Diabetic_vs_Nondiabetic_3m = D3 - ND3,
-  Diabetic_signature         = (D1 + D3) / 2 - (ND1 + ND3) / 2,
+  Diabetes_associated         = (D1 + D3) / 2 - (ND1 + ND3) / 2,
   Time_Nondiabetic           = ND3 - ND1,
   Time_Diabetic              = D3 - D1,
+  Age_associated              = (ND3 + D3) / 2 - (ND1 + D1) / 2,
+  Diabetes_by_age            = (D3 - ND3) - (D1 - ND1),
   levels = design
 )
 
 contrast_titles <- c(
   Diabetic_vs_Nondiabetic_1m = "Diabetic vs Non-diabetic (1 month)",
   Diabetic_vs_Nondiabetic_3m = "Diabetic vs Non-diabetic (3 months)",
-  Diabetic_signature         = "Diabetic signature (1 and 3 months combined)",
+  Diabetes_associated         = "Diabetes-associated changes (1 and 3 months combined)",
   Time_Nondiabetic           = "Age: 3 vs 1 month (non-diabetic)",
-  Time_Diabetic              = "Age and diabetes duration: 3 vs 1 month (diabetic)"
+  Time_Diabetic              = "Age and diabetes duration: 3 vs 1 month (diabetic)",
+  Age_associated              = "Age-associated changes: 3 vs 1 month (both groups combined)",
+  Diabetes_by_age            = "Interaction: diabetes effect at 3 months minus at 1 month"
 )
 
 fit  <- lmFit(log_test, design)
@@ -353,7 +357,7 @@ specificity <- annot_test %>%
   select(accession, gene_name, plot_label, protein_desc, peptide_count, unique_peptides) %>%
   left_join(pull_contrast("Diabetic_vs_Nondiabetic_1m", "d1"),  by = "accession") %>%
   left_join(pull_contrast("Diabetic_vs_Nondiabetic_3m", "d3"),  by = "accession") %>%
-  left_join(pull_contrast("Diabetic_signature",         "sig"), by = "accession") %>%
+  left_join(pull_contrast("Diabetes_associated",         "sig"), by = "accession") %>%
   left_join(pull_contrast("Time_Nondiabetic",           "tnd"), by = "accession") %>%
   left_join(pull_contrast("Time_Diabetic",              "td"),  by = "accession") %>%
   left_join(gm, by = "accession") %>%
@@ -389,8 +393,8 @@ specificity_table <- specificity %>%
             Peptides = peptide_count, `Unique peptides` = unique_peptides,
             `Log2 fold change (diabetic vs non-diabetic, 1 month)` = round(lfc_d1, 2),
             `FDR (1 month)` = fmt_p(fdr_d1),
-            `Log2 fold change (diabetic signature)` = round(lfc_sig, 2),
-            `FDR (diabetic signature)` = fmt_p(fdr_sig),
+            `Log2 fold change (diabetes-associated)` = round(lfc_sig, 2),
+            `FDR (diabetes-associated)` = fmt_p(fdr_sig),
             `Log2 fold change (3 vs 1 month, non-diabetic)` = round(lfc_tnd, 2),
             `FDR (3 vs 1 month, non-diabetic)` = fmt_p(fdr_tnd),
             `Log2 fold change (3 vs 1 month, diabetic)` = round(lfc_td, 2),
@@ -567,7 +571,7 @@ significant <- function(r) {
 }
 
 tables <- list()
-diabetes_tables <- c(Diabetic_signature         = "Diabetic_signature",
+diabetes_tables <- c(Diabetes_associated         = "Diabetes_associated",
                      Diabetic_vs_Nondiabetic_1m = "Diabetic_vs_Nondiabetic_1m",
                      Diabetic_vs_Nondiabetic_3m = "Diabetic_vs_Nondiabetic_3m")
 for (tb in names(diabetes_tables)) {
@@ -579,13 +583,13 @@ diabetes_sig <- unique(unlist(map(diabetes_tables, ~ significant(results[[.x]])$
 time_tables  <- c(`Non-diabetic` = "Time_Nondiabetic", Diabetic = "Time_Diabetic")
 tables[["Age_related_only"]] <- map_dfr(names(time_tables), function(cond) {
   hits <- significant(results[[time_tables[[cond]]]]) %>% filter(!accession %in% diabetes_sig)
-  article_columns(hits, "HIGHER AT 3 MONTHS", "LOWER AT 3 MONTHS") %>%
+  article_columns(hits, "UP-REGULATED", "DOWN-REGULATED") %>%
     mutate(Condition = cond, .before = 1)
 })
 
 # Tables_tear.xlsx
 wb <- createWorkbook()
-for (tb in c("Diabetic_vs_Nondiabetic_1m", "Diabetic_signature",
+for (tb in c("Diabetic_vs_Nondiabetic_1m", "Diabetes_associated",
              "Age_related_only", "Diabetic_vs_Nondiabetic_3m")) {
   addWorksheet(wb, tb)
   writeData(wb, tb, if (nrow(tables[[tb]]) > 0) tables[[tb]] else tibble(Note = "No significant proteins"),
@@ -602,9 +606,11 @@ saveWorkbook(wb, file.path(OUT_DIR, "Tables_tear.xlsx"), overwrite = TRUE)
 # Supplementary_tear_all_tested_proteins.xlsx
 supp_sheets <- c(Diabetic_vs_Nondiabetic_1m = "Diabetic_vs_Nondiabetic_1m",
                  Diabetic_vs_Nondiabetic_3m = "Diabetic_vs_Nondiabetic_3m",
-                 Diabetic_signature         = "Diabetic_signature",
+                 Diabetes_associated         = "Diabetes_associated",
                  Nondiabetic_3m_vs_1m       = "Time_Nondiabetic",
-                 Diabetic_3m_vs_1m          = "Time_Diabetic")
+                 Diabetic_3m_vs_1m          = "Time_Diabetic",
+                 Age_associated              = "Age_associated",
+                 Diabetes_by_age            = "Diabetes_by_age")
 sample_table <- tibble(Sample = paste0("Tear_", as.character(group), "_", rep_label),
                        `Raw sample ID` = colnames(log_test),
                        Group = group_labels[match(as.character(group), group_codes)],
@@ -621,11 +627,9 @@ addWorksheet(wb, "Removed_proteins"); writeData(wb, "Removed_proteins",
                                                 if (nrow(removed_proteins) > 0) removed_proteins else tibble(Note = "None"),
                                                 headerStyle = header_style)
 for (sh in names(supp_sheets)) {
-  is_time <- str_ends(sh, "3m_vs_1m")
   tab <- results[[supp_sheets[[sh]]]] %>%
     arrange(significance, adj.P.Val, P.Value) %>%
-    article_columns(if (is_time) "HIGHER AT 3 MONTHS" else "UP-REGULATED",
-                    if (is_time) "LOWER AT 3 MONTHS" else "DOWN-REGULATED", p_value = TRUE)
+    article_columns("UP-REGULATED", "DOWN-REGULATED", p_value = TRUE)
   addWorksheet(wb, sh)
   writeData(wb, sh, tab, headerStyle = header_style)
   freezePane(wb, sh, firstRow = TRUE)
@@ -672,7 +676,7 @@ saveWorkbook(wb, file.path(OUT_DIR, "Supplementary_tear_all_tested_proteins.xlsx
 
 # STRING_input_tear.xlsx
 wb <- createWorkbook()
-for (cn in c("Diabetic_vs_Nondiabetic_1m", "Diabetic_signature")) {
+for (cn in c("Diabetic_vs_Nondiabetic_1m", "Diabetes_associated")) {
   addWorksheet(wb, cn)
   writeData(wb, cn, significant(results[[cn]]) %>%
               transmute(UniProt = accession, `Gene name` = gene_name,
@@ -712,7 +716,7 @@ if (run_orthology) {
   all_df <- orth_tab %>%
     left_join(annot_test %>% select(accession, protein_desc, peptide_count, unique_peptides), by = "accession") %>%
     left_join(status_of("Diabetic_vs_Nondiabetic_1m", "1m"), by = "accession") %>%
-    left_join(status_of("Diabetic_signature", "sig"), by = "accession") %>%
+    left_join(status_of("Diabetes_associated", "sig"), by = "accession") %>%
     mutate(Set = ifelse(reg_1m == "Not significant", "Not changed at 1 month",
                         "Changed in diabetic mice at 1 month"))
   
@@ -723,9 +727,9 @@ if (run_orthology) {
               Peptides = peptide_count, `Unique peptides` = unique_peptides,
               `Diabetic vs non-diabetic, 1 month` = reg_1m,
               `Log2 fold change (1 month)` = round(lfc_1m, 2), `FDR (1 month)` = fmt_p(fdr_1m),
-              `Diabetic signature` = reg_sig,
-              `Log2 fold change (diabetic signature)` = round(lfc_sig, 2),
-              `FDR (diabetic signature)` = fmt_p(fdr_sig),
+              `Diabetes-associated` = reg_sig,
+              `Log2 fold change (diabetes-associated)` = round(lfc_sig, 2),
+              `FDR (diabetes-associated)` = fmt_p(fdr_sig),
               Orthology, `Orthology (meaning)` = unname(orth_text[Orthology]),
               `Human ortholog(s)` = ifelse(human_genes == "", "None", human_genes),
               `Orthology support (n sources)` = support_n,
@@ -741,7 +745,7 @@ if (run_orthology) {
   summary_all <- bind_rows(
     all_df %>% summ() %>% mutate(Set = "All tested tear proteins"),
     all_df %>% group_by(Set) %>% summ() %>% ungroup(),
-    all_df %>% filter(reg_sig != "Not significant") %>% summ() %>% mutate(Set = "Diabetic signature")
+    all_df %>% filter(reg_sig != "Not significant") %>% summ() %>% mutate(Set = "Diabetes-associated")
   ) %>% relocate(Set)
   
   wb <- createWorkbook()
@@ -791,6 +795,10 @@ fdr_stars <- function(q) case_when(q < 0.0001 ~ "****", q < 0.001 ~ "***",
 
 # Volcano plots
 volcano_plot <- function(cn) {
+  is_time <- cn %in% c("Time_Nondiabetic", "Time_Diabetic", "Age_associated")
+  reg_text <- c(UP = "UP", DOWN = "DOWN", `Not significant` = "Not significant")
+  x_lab <- if (is_time) expression(log[2]~fold~change~"(3 vs 1 month)")
+  else expression(log[2]~fold~change~"(diabetic vs non-diabetic)")
   r <- results[[cn]] %>% mutate(label = plot_label)
   label_df <- bind_rows(
     r %>% filter(significance == "UP")   %>% slice_min(adj.P.Val, n = n_best, with_ties = FALSE),
@@ -799,7 +807,8 @@ volcano_plot <- function(cn) {
   ) %>% distinct(accession, .keep_all = TRUE)
   
   n_cat <- table(factor(r$significance, levels = names(col_regul)))
-  legend_labels <- setNames(paste0(names(col_regul), " (n = ", as.integer(n_cat), ")"), names(col_regul))
+  legend_labels <- setNames(paste0(reg_text[names(col_regul)], " (n = ", as.integer(n_cat), ")"),
+                            names(col_regul))
   
   ggplot(r, aes(logFC, -log10(adj.P.Val), color = significance)) +
     geom_point(alpha = 0.8, size = 1, stroke = 0) +
@@ -809,15 +818,18 @@ volcano_plot <- function(cn) {
                     family = font_family, show.legend = FALSE, max.overlaps = 30,
                     segment.size = 0.2, min.segment.length = 0, box.padding = 0.3) +
     scale_color_manual(values = col_regul, labels = legend_labels, drop = FALSE) +
-    labs(x = expression(log[2]~fold~change), y = expression(-log[10]~FDR), color = NULL) +
+    labs(x = x_lab, y = expression(-log[10]~FDR), color = NULL) +
     theme_pub() +
     theme(legend.position = "top", legend.margin = margin(0, 0, 0, 0))
 }
 
-# Figure 4B (1 month) and the 3-month supplementary panel. The combined-time-point
-# volcano is not drawn: the signature is carried by its confidence-interval panel.
-for (cn in c("Diabetic_vs_Nondiabetic_1m", "Diabetic_vs_Nondiabetic_3m")) {
-  save_fig(volcano_plot(cn), paste0("volcano_", cn), mm_onehalf, 100)
+# Diabetes effect (both ages combined) and age effect (both groups combined),
+# plus the 1-month (Figure 4B) and 3-month (supplementary) diabetes contrasts.
+volcanoes <- list()
+for (cn in c("Diabetes_associated", "Age_associated",
+             "Diabetic_vs_Nondiabetic_1m", "Diabetic_vs_Nondiabetic_3m")) {
+  volcanoes[[cn]] <- volcano_plot(cn)
+  save_fig(volcanoes[[cn]], paste0("volcano_", cn), mm_onehalf, 100)
 }
 
 # Figure 4C: heatmap of the 1-month DAPs across the 1-month pools only.
@@ -845,6 +857,7 @@ if (nrow(main_hits) >= 2) {
     simple_anno_size = unit(3, "mm")
   )
   ht <- Heatmap(z, name = "Z-score", na_col = "grey85", col = col_zscore,
+                width = unit(9 * ncol(z), "mm"),
                 top_annotation = ha, cluster_columns = FALSE,
                 column_split = grp_lab, column_title = NULL, column_gap = unit(1, "mm"),
                 clustering_distance_rows = "pearson", clustering_method_rows = "complete",
@@ -857,8 +870,8 @@ if (nrow(main_hits) >= 2) {
   save_heatmap(ht, paste0("heatmap_", main_contrast), mm_single * 1.3, 32 + 3.2 * nrow(main_hits))
 }
 
-# Diabetic signature (95% CI at 1 and 3 months)
-sig_hits <- significant(results$Diabetic_signature)
+# Diabetes-associated changes (95% CI at 1 and 3 months)
+sig_hits <- significant(results$Diabetes_associated)
 
 if (nrow(sig_hits) > 0) {
   ci_df <- map_dfr(c(`1 month` = "Diabetic_vs_Nondiabetic_1m", `3 months` = "Diabetic_vs_Nondiabetic_3m"),
@@ -883,6 +896,73 @@ if (nrow(sig_hits) > 0) {
     theme_pub() +
     theme(axis.text.y = element_text(face = "italic"), legend.position = "top", legend.margin = margin(0, 0, 0, 0))
   save_fig(p_ci, "diabetic_hits_consistency_CI", mm_single, 20 + 5.5 * nrow(sig_hits))
+}
+
+# Age-associated changes (A): effect of age in each group, 95% CI
+age_hits <- significant(results$Age_associated)
+n_age_ci <- 8   # strongest per direction, by FDR
+
+if (nrow(age_hits) > 0) {
+  age_sel <- bind_rows(
+    age_hits %>% filter(significance == "UP")   %>% slice_min(adj.P.Val, n = n_age_ci, with_ties = FALSE),
+    age_hits %>% filter(significance == "DOWN") %>% slice_min(adj.P.Val, n = n_age_ci, with_ties = FALSE))
+  
+  age_ci <- map_dfr(c(`Non-diabetic` = "Time_Nondiabetic", Diabetic = "Time_Diabetic"),
+                    function(cn) topTable(fit2, coef = cn, number = Inf, sort.by = "none", confint = 0.95) %>%
+                      rownames_to_column("accession") %>%
+                      filter(accession %in% age_sel$accession) %>%
+                      select(accession, logFC, CI.L, CI.R),
+                    .id = "Group") %>%
+    left_join(age_sel %>% transmute(accession, logFC_avg = logFC, plot_label), by = "accession") %>%
+    mutate(plot_label = fct_reorder(plot_label, logFC_avg),
+           Group = factor(Group, levels = names(col_disease)))
+  
+  p_age_ci <- ggplot(age_ci, aes(logFC, plot_label, color = Group, shape = Group)) +
+    geom_vline(xintercept = 0, linewidth = 0.3) +
+    geom_vline(xintercept = c(-lfc_threshold, lfc_threshold), linetype = "dashed", color = "grey60", linewidth = 0.3) +
+    geom_errorbar(aes(xmin = CI.L, xmax = CI.R), width = 0.3, orientation = "y",
+                  position = position_dodge(width = 0.55), linewidth = 0.35) +
+    geom_point(size = 1.6, position = position_dodge(width = 0.55)) +
+    scale_color_manual(values = col_disease) +
+    scale_shape_manual(values = c("Non-diabetic" = 16, "Diabetic" = 15)) +
+    labs(x = expression(log[2]~fold~change~"(3 vs 1 month, 95% CI)"), y = NULL, color = NULL, shape = NULL) +
+    theme_pub() +
+    theme(axis.text.y = element_text(face = "italic"), legend.position = "top", legend.margin = margin(0, 0, 0, 0))
+  save_fig(p_age_ci, "age_hits_consistency_CI", mm_single, 20 + 5.5 * nrow(age_sel))
+}
+
+# Age-associated changes (B): heatmap of every age-associated protein across all 12 pools
+if (nrow(age_hits) >= 2) {
+  idx <- order(group)
+  z <- t(scale(t(log_test[age_hits$accession, idx, drop = FALSE])))
+  rownames(z) <- age_hits$plot_label
+  colnames(z) <- paste0(group_short[match(as.character(group[idx]), group_codes)], " ", rep_label[idx])
+  grp_lab <- factor(group_labels[match(as.character(group[idx]), group_codes)], levels = group_labels)
+  ha_age <- HeatmapAnnotation(
+    Time = time_f[idx], Disease = disease[idx],
+    col = list(Time = col_time, Disease = col_disease),
+    annotation_name_gp = gpar(fontsize = base_pt - 1, fontface = "bold", fontfamily = font_family),
+    annotation_legend_param = list(
+      Time    = list(title_gp = gpar(fontsize = base_pt - 1, fontface = "bold"),
+                     labels_gp = gpar(fontsize = base_pt - 1)),
+      Disease = list(title_gp = gpar(fontsize = base_pt - 1, fontface = "bold"),
+                     labels_gp = gpar(fontsize = base_pt - 1))),
+    simple_anno_size = unit(3, "mm")
+  )
+  ht_age <- Heatmap(z, name = "Z-score", na_col = "grey85", col = col_zscore,
+                    top_annotation = ha_age, cluster_columns = FALSE,
+                    column_split = grp_lab, column_title = NULL, column_gap = unit(1, "mm"),
+                    row_split = factor(as.character(age_hits$significance), levels = c("UP", "DOWN")),
+                    cluster_row_slices = FALSE,
+                    row_title_gp = gpar(fontsize = base_pt - 1, fontface = "bold", fontfamily = font_family),
+                    clustering_distance_rows = "pearson", clustering_method_rows = "complete",
+                    row_dend_width = unit(8, "mm"),
+                    row_names_gp = gpar(fontsize = base_pt - 2, fontface = "italic", fontfamily = font_family),
+                    column_names_gp = gpar(fontsize = base_pt - 1, fontfamily = font_family),
+                    heatmap_legend_param = list(title_gp = gpar(fontsize = base_pt - 1, fontface = "bold"),
+                                                labels_gp = gpar(fontsize = base_pt - 1),
+                                                legend_height = unit(20, "mm")))
+  save_heatmap(ht_age, "heatmap_Age_associated", mm_onehalf, 40 + 2.4 * nrow(age_hits))
 }
 
 # Individual pool abundances (all four groups)
@@ -923,18 +1003,20 @@ if (nrow(main_hits) > 0) {
     geom_blank(data = brackets, aes(x = x1, y = y_blank), inherit.aes = FALSE) +
     scale_fill_manual(values = col_disease) +
     facet_wrap(~ protein, scales = "free_y", ncol = 5) +
-    labs(x = NULL, y = expression(log[2]~normalized~abundance), fill = NULL,
-         caption = paste("Brackets compare diabetic with non-diabetic mice within a time point.",
-                         "The two time points are independent groups of animals.")) +
+    # No free text on the artwork: the note about the brackets and the independence of
+    # the two time points belongs in the figure caption, and the x axis already names
+    # every group, so the colour key would only repeat it.
+    labs(x = NULL, y = expression(log[2]~normalized~abundance), fill = NULL) +
     theme_pub() +
-    theme(axis.text.x = element_text(angle = 45, hjust = 1), strip.text = element_text(face = "bold.italic"),
-          plot.caption = element_text(size = base_pt - 2, hjust = 0),
-          legend.position = "top", legend.margin = margin(0, 0, 0, 0))
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          strip.text = element_text(face = "bold.italic"),
+          legend.position = "none")
   save_fig(p_dots, paste0("individual_points_", main_contrast),
            mm_double, min(250, 30 + 40 * ceiling(nrow(main_hits) / 5)))
 }
 
 # PCA per time point
+pcas <- list()
 for (p in list(c("ND1", "D1"), c("ND3", "D3"))) {
   idx <- which(group %in% p)
   m <- log_test[, idx, drop = FALSE]
@@ -965,8 +1047,51 @@ for (p in list(c("ND1", "D1"), c("ND3", "D3"))) {
     labs(x = paste0("PC1 (", round(var_pc[1], 1), "%)"), y = paste0("PC2 (", round(var_pc[2], 1), "%)"),
          fill = NULL, shape = NULL) +
     theme_pub() + theme(legend.position = "top")
+  pcas[[p[2]]] <- p_pca
   save_fig(p_pca, paste0("PCA_", p[2], "_vs_", p[1]), mm_single, 80)
 }
 
+
+# ASSEMBLED FIGURES, one per contrast
+
+if (requireNamespace("patchwork", quietly = TRUE)) {
+  library(patchwork)
+  # & only works on an assembled patchwork, so the tags are added to each figure
+  add_tags <- function(p) p + plot_annotation(tag_levels = "A") &
+    theme(plot.tag = element_text(face = "bold", size = base_pt + 3, family = font_family))
+  hm_grob <- function(ht) wrap_elements(full = grid::grid.grabExpr(draw(ht, merge_legend = TRUE)))
+  
+  # 1 month: PCA, volcano, heatmap of the 1-month pools
+  if (exists("ht")) {
+    hm1_h <- 32 + 3.2 * nrow(main_hits)
+    fig_1m <- (pcas$D1 | volcanoes$Diabetic_vs_Nondiabetic_1m) / hm_grob(ht) +
+      plot_layout(heights = c(85, hm1_h))
+    fig_1m <- add_tags(fig_1m)
+    save_fig(fig_1m, "Figure_contrast_1_month", mm_double, 85 + hm1_h + 5)
+  }
+  
+  # 3 months: PCA and volcano (no proteins pass the thresholds, so no heatmap)
+  fig_3m <- add_tags(pcas$D3 | volcanoes$Diabetic_vs_Nondiabetic_3m)
+  save_fig(fig_3m, "Figure_contrast_3_months", mm_double, 85)
+  
+  # Diabetes-associated changes: volcano and 95% CI at 1 and 3 months
+  if (exists("p_ci")) {
+    fig_dia <- add_tags((volcanoes$Diabetes_associated | p_ci) + plot_layout(widths = c(1.15, 1)))
+    save_fig(fig_dia, "Figure_contrast_diabetes_associated", mm_double,
+             max(85, 20 + 5.5 * nrow(sig_hits)))
+  }
+  
+  # Age-associated changes: volcano and 95% CI in each group, beside the heatmap
+  if (exists("p_age_ci") && exists("ht_age")) {
+    ci_h  <- 20 + 5.5 * nrow(age_sel)
+    hmA_h <- 40 + 2.4 * nrow(age_hits)
+    fig_age <- ((volcanoes$Age_associated / p_age_ci) + plot_layout(heights = c(90, ci_h))) |
+      hm_grob(ht_age)
+    fig_age <- add_tags(fig_age + plot_layout(widths = c(1, 1)))
+    save_fig(fig_age, "Figure_contrast_age_associated", mm_double, max(90 + ci_h, hmA_h) + 5)
+  }
+} else {
+  message("patchwork not installed: the single panels were written, the assembled figures were not.")
+}
 
 writeLines(capture.output(sessionInfo()), file.path(OUT_DIR, "session_info_tear.txt"))
