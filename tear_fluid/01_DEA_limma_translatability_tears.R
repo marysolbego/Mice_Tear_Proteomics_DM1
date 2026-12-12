@@ -255,24 +255,6 @@ acquisition_note <- if (isTRUE(time_blocks_overlap)) {
         "compare groups acquired within one block and are not affected.")
 }
 
-cry_rows <- str_detect(annot_test$gene_name, regex("^Cry[abg]", ignore_case = TRUE))
-crystallin_qc <- tibble(
-  `Raw sample ID` = colnames(log_test),
-  Group  = group_labels[match(as.character(group), group_codes)],
-  Pool   = rep_label,
-  `Crystallin entries detected` = colSums(!is.na(log_test[cry_rows, , drop = FALSE])),
-  `Crystallin signal` = colSums(2^log_test[cry_rows, , drop = FALSE], na.rm = TRUE)
-) %>%
-  mutate(`Relative to non-diabetic 1 month` =
-           round(`Crystallin signal` / mean(`Crystallin signal`[group == "ND1"]), 3),
-         `Crystallin signal` = signif(`Crystallin signal`, 4))
-crystallin_by_group <- crystallin_qc %>%
-  group_by(Group) %>%
-  summarise(`Crystallin entries (median)` = median(`Crystallin entries detected`),
-            `Relative signal (min)` = min(`Relative to non-diabetic 1 month`),
-            `Relative signal (max)` = max(`Relative to non-diabetic 1 month`),
-            .groups = "drop")
-
 # Presence/absence
 pa_pairs <- list(c("ND1", "D1"), c("ND3", "D3"), c("ND1", "ND3"), c("D1", "D3"))
 presence_absence <- map_dfr(pa_pairs, function(p) {
@@ -340,81 +322,12 @@ summary_table <- map_dfr(names(results), function(cn) {
 })
 
 
-# SPECIFICITY AGAINST AGE/TIME
+# FDR OF THE TWO DIABETES CONTRASTS, used for the brackets in Figure 5
 
-pull_contrast <- function(cn, sfx) results[[cn]] %>%
-  transmute(accession,
-            lfc = logFC,
-            fdr = adj.P.Val,
-            dap = adj.P.Val < fdr_threshold & abs(logFC) > lfc_threshold) %>%
-  rename_with(~ paste0(.x, "_", sfx), -accession)
-
-gm <- as.data.frame(group_means_of(log_test, group))
-names(gm) <- paste0("mean_", group_codes)
-gm$accession <- rownames(log_test)
-
-specificity <- annot_test %>%
-  select(accession, gene_name, plot_label, protein_desc, peptide_count, unique_peptides) %>%
-  left_join(pull_contrast("Diabetic_vs_Nondiabetic_1m", "d1"),  by = "accession") %>%
-  left_join(pull_contrast("Diabetic_vs_Nondiabetic_3m", "d3"),  by = "accession") %>%
-  left_join(pull_contrast("Diabetes_associated",         "sig"), by = "accession") %>%
-  left_join(pull_contrast("Time_Nondiabetic",           "tnd"), by = "accession") %>%
-  left_join(pull_contrast("Time_Diabetic",              "td"),  by = "accession") %>%
-  left_join(gm, by = "accession") %>%
-  mutate(
-    diabetes_hit = dap_d1 | dap_sig,
-    time_verdict = case_when(
-      !diabetes_hit      ~ NA_character_,
-      dap_tnd & dap_td   ~ "Also changes between 1 and 3 months in both arms",
-      dap_tnd            ~ "Also changes with age in non-diabetic controls",
-      dap_td             ~ "Also changes with age and diabetes duration in diabetic mice",
-      TRUE               ~ "Not detectably age-dependent"
-    ),
-    frac_of_control_change = ifelse(abs(mean_ND3 - mean_ND1) > lfc_threshold,
-                                    round((mean_D1 - mean_ND1) / (mean_ND3 - mean_ND1), 2),
-                                    NA_real_),
-    Crystallin = str_detect(gene_name, regex("^Cry[abg]", ignore_case = TRUE))
-  )
-
-specificity_summary <- specificity %>%
-  filter(diabetes_hit) %>%
-  count(`Time sensitivity` = time_verdict, name = "Proteins") %>%
-  arrange(desc(Proteins))
-
-specificity_table <- specificity %>%
-  filter(diabetes_hit) %>%
-  arrange(factor(time_verdict,
-                 levels = c("Not detectably age-dependent",
-                            "Also changes with age and diabetes duration in diabetic mice",
-                            "Also changes with age in non-diabetic controls",
-                            "Also changes between 1 and 3 months in both arms")),
-          fdr_d1) %>%
-  transmute(UniProt = accession, `Protein name` = protein_desc, `Gene name` = gene_name,
-            Peptides = peptide_count, `Unique peptides` = unique_peptides,
-            `Log2 fold change (diabetic vs non-diabetic, 1 month)` = round(lfc_d1, 2),
-            `FDR (1 month)` = fmt_p(fdr_d1),
-            `Log2 fold change (diabetes-associated)` = round(lfc_sig, 2),
-            `FDR (diabetes-associated)` = fmt_p(fdr_sig),
-            `Log2 fold change (3 vs 1 month, non-diabetic)` = round(lfc_tnd, 2),
-            `FDR (3 vs 1 month, non-diabetic)` = fmt_p(fdr_tnd),
-            `Log2 fold change (3 vs 1 month, diabetic)` = round(lfc_td, 2),
-            `FDR (3 vs 1 month, diabetic)` = fmt_p(fdr_td),
-            `Mean log2 abundance, non-diabetic 1 month` = round(mean_ND1, 2),
-            `Mean log2 abundance, diabetic 1 month` = round(mean_D1, 2),
-            `Mean log2 abundance, non-diabetic 3 months` = round(mean_ND3, 2),
-            `Mean log2 abundance, diabetic 3 months` = round(mean_D3, 2),
-            `Diabetic 1-month change as a fraction of the control 1-3 month change` =
-              frac_of_control_change,
-            Crystallin = ifelse(Crystallin, "Yes", "No"),
-            `Time sensitivity` = time_verdict)
-
-frac_stats <- specificity %>%
-  filter(diabetes_hit, !is.na(frac_of_control_change),
-         sign(mean_D1 - mean_ND1) == sign(mean_ND3 - mean_ND1)) %>%
-  summarise(Proteins = n(),
-            `Median fraction` = round(median(frac_of_control_change), 2),
-            `Lower quartile`  = round(unname(quantile(frac_of_control_change, 0.25)), 2),
-            `Upper quartile`  = round(unname(quantile(frac_of_control_change, 0.75)), 2))
+fig5_fdr <- results$Diabetic_vs_Nondiabetic_1m %>%
+  transmute(accession, fdr_d1 = adj.P.Val) %>%
+  left_join(results$Diabetic_vs_Nondiabetic_3m %>% transmute(accession, fdr_d3 = adj.P.Val),
+            by = "accession")
 
 
 # HUMAN ORTHOLOGY
@@ -536,7 +449,7 @@ orth_cols <- orth_tab %>%
 header_style <- createStyle(textDecoration = "bold")
 fold_change  <- function(lfc) round(ifelse(lfc >= 0, 2^lfc, -1 / 2^lfc), 2)
 
-article_columns <- function(df, up_label, down_label, p_value = FALSE, time_context = FALSE) {
+article_columns <- function(df, up_label, down_label, p_value = FALSE) {
   out <- df %>%
     left_join(orth_cols, by = "accession") %>%
     transmute(UniProt = accession,
@@ -552,16 +465,6 @@ article_columns <- function(df, up_label, down_label, p_value = FALSE, time_cont
                                      significance == "DOWN" ~ down_label,
                                      TRUE ~ "Not significant"),
               `Human ortholog`, Orthology)
-  if (time_context) {
-    out <- out %>%
-      left_join(specificity %>%
-                  transmute(UniProt = accession,
-                            `Log2 fold change (3 vs 1 month, non-diabetic)` = round(lfc_tnd, 2),
-                            `FDR (3 vs 1 month, non-diabetic)` = fmt_p(fdr_tnd),
-                            `Time sensitivity` = ifelse(is.na(time_verdict),
-                                                        "Not a diabetes hit", time_verdict)),
-                by = "UniProt")
-  }
   if (p_value) out else select(out, -`p-value`)
 }
 
@@ -576,7 +479,7 @@ diabetes_tables <- c(Diabetes_associated         = "Diabetes_associated",
                      Diabetic_vs_Nondiabetic_3m = "Diabetic_vs_Nondiabetic_3m")
 for (tb in names(diabetes_tables)) {
   tables[[tb]] <- article_columns(significant(results[[diabetes_tables[[tb]]]]),
-                                  "UP-REGULATED", "DOWN-REGULATED", time_context = TRUE)
+                                  "UP-REGULATED", "DOWN-REGULATED")
 }
 
 diabetes_sig <- unique(unlist(map(diabetes_tables, ~ significant(results[[.x]])$accession)))
@@ -596,11 +499,6 @@ for (tb in c("Diabetic_vs_Nondiabetic_1m", "Diabetes_associated",
             headerStyle = header_style)
   freezePane(wb, tb, firstRow = TRUE)
 }
-addWorksheet(wb, "Specificity_vs_time")
-writeData(wb, "Specificity_vs_time",
-          if (nrow(specificity_table) > 0) specificity_table else tibble(Note = "No diabetes hits"),
-          headerStyle = header_style)
-freezePane(wb, "Specificity_vs_time", firstRow = TRUE)
 saveWorkbook(wb, file.path(OUT_DIR, "Tables_tear.xlsx"), overwrite = TRUE)
 
 # Supplementary_tear_all_tested_proteins.xlsx
@@ -634,39 +532,12 @@ for (sh in names(supp_sheets)) {
   writeData(wb, sh, tab, headerStyle = header_style)
   freezePane(wb, sh, firstRow = TRUE)
 }
-addWorksheet(wb, "Specificity_vs_time")
-writeData(wb, "Specificity_vs_time",
-          if (nrow(specificity_table) > 0) specificity_table else tibble(Note = "No diabetes hits"),
-          headerStyle = header_style)
-freezePane(wb, "Specificity_vs_time", firstRow = TRUE)
-addWorksheet(wb, "Specificity_summary")
-writeData(wb, "Specificity_summary", specificity_summary, headerStyle = header_style)
-writeData(wb, "Specificity_summary",
-          if (nrow(frac_stats) > 0) frac_stats else tibble(Note = "No qualifying proteins"),
-          startRow = nrow(specificity_summary) + 3, headerStyle = header_style)
-writeData(wb, "Specificity_summary",
-          tibble(Note = paste("Fraction = (mean D 1 month - mean ND 1 month) /",
-                              "(mean ND 3 months - mean ND 1 month), over diabetes hits whose",
-                              "control 1-3 month change exceeds the fold-change threshold and",
-                              "runs in the same direction. Near or above 1 means diabetic mice at",
-                              "1 month already match untreated controls at 3 months.")),
-          startRow = nrow(specificity_summary) + 7, headerStyle = header_style)
 addWorksheet(wb, "QC_acquisition_order")
 writeData(wb, "QC_acquisition_order", acquisition_order, headerStyle = header_style)
 writeData(wb, "QC_acquisition_order", tibble(Note = acquisition_note),
           startRow = nrow(acquisition_order) + 3, headerStyle = header_style)
 writeData(wb, "QC_acquisition_order", run_order, startRow = nrow(acquisition_order) + 6,
           headerStyle = header_style)
-addWorksheet(wb, "QC_crystallins")
-writeData(wb, "QC_crystallins", crystallin_qc, headerStyle = header_style)
-writeData(wb, "QC_crystallins", crystallin_by_group, startRow = nrow(crystallin_qc) + 3,
-          headerStyle = header_style)
-writeData(wb, "QC_crystallins",
-          tibble(Note = paste("Crystallins are lens proteins. In tear fluid their level indexes",
-                              "how much ocular-surface and lens material each collection picked up.",
-                              "A reference group carrying far more crystallin than the others will",
-                              "drive any contrast built on it, and that is a collection difference.")),
-          startRow = nrow(crystallin_qc) + nrow(crystallin_by_group) + 6, headerStyle = header_style)
 addWorksheet(wb, "Presence_absence")
 writeData(wb, "Presence_absence", if (nrow(presence_absence) > 0) presence_absence else tibble(Note = "None"),
           headerStyle = header_style)
@@ -986,7 +857,7 @@ if (nrow(main_hits) > 0) {
     span_df %>% mutate(x1 = 1, x2 = 2, bracket_time = "1 month"),
     span_df %>% mutate(x1 = 3, x2 = 4, bracket_time = "3 months")
   ) %>%
-    left_join(specificity %>% select(accession, fdr_d1, fdr_d3), by = "accession") %>%
+    left_join(fig5_fdr, by = "accession") %>%
     mutate(label = ifelse(bracket_time == "1 month", fdr_stars(fdr_d1), fdr_stars(fdr_d3)),
            y = ymax + 0.10 * span, y_text = ymax + 0.17 * span, y_blank = ymax + 0.32 * span)
   
